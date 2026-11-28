@@ -384,7 +384,7 @@ label.opt input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
   <section aria-labelledby="wishTitle" id="wishSection" data-tab="wish" hidden>
     <div class="section-head">
       <h2 id="wishTitle">Wish lists</h2>
-      <span class="muted">Gift ideas for people in our house. Share a list with anyone who asks what to get. <button class="linkbtn" id="newWishBtn" hidden>+ New wish list</button></span>
+      <span class="muted">Gift ideas for people in our house. Share a list with anyone who asks what to get. <button class="linkbtn" id="newWishBtn" hidden>+ New wish list</button> <button class="linkbtn" id="shareManyBtn" hidden>Share several</button></span>
     </div>
     <div class="runs" id="wishlists"></div>
   </section>
@@ -913,8 +913,9 @@ const firebaseConfig = {
 
   /* ---------- wish lists ---------- */
   function newToken(){const a=new Uint8Array(18);crypto.getRandomValues(a);return Array.from(a,b=>"abcdefghijklmnopqrstuvwxyz0123456789"[b%36]).join("");}
-  const wishUrl=w=>new URL("wish.html?l="+encodeURIComponent(w.id),location.href).href;
-  function renderWish(){const el=$("wishlists");$("newWishBtn").hidden=!(state.canWrite&&state.db);
+  const wishUrlFor=ids=>new URL("wish.html?l="+ids.map(encodeURIComponent).join(","),location.href).href;
+  const wishUrl=w=>wishUrlFor([w.id]);
+  function renderWish(){const el=$("wishlists");$("newWishBtn").hidden=!(state.canWrite&&state.db);$("shareManyBtn").hidden=state.wishlists.length<2;
     const blocked=state.wishBlocked?`<div class="private-note bad">Wish lists need the updated database rules. Paste firestore.rules into Firebase (Firestore Database → Rules → Publish).</div>`:"";
     const lists=state.wishlists.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||""));
     if(!lists.length){el.innerHTML=blocked+`<div class="empty card"><h3>No wish lists yet</h3><div>Start a list for someone in your house, add gift ideas with links and sizes, then share it with family who ask what to get.</div>${state.canWrite&&state.db&&!state.wishBlocked?`<button class="btn primary" data-wnew="1">+ New wish list</button>`:""}</div>`;return;}
@@ -1003,11 +1004,28 @@ const firebaseConfig = {
         await state.db.doc("wishlists/"+wid).update({updatedAt:new Date().toISOString()});close();toast(isNew?"Idea added":"Saved");}
       catch(err){$("wiSave").disabled=false;fail(err);}});
     setTimeout(()=>$("wiItem").focus(),30);}
-  async function shareWish(w){const url=wishUrl(w);const title=`${w.name}'s wish list`;
-    if(navigator.share){try{await navigator.share({title,text:`Gift ideas for ${w.name}`,url});return;}catch(e){if(e&&e.name==="AbortError")return;}}
+  const firstName=n=>String(n||"").trim().split(/\s+/)[0]||n;
+  function joinNames(a){return a.length<=1?(a[0]||""):a.length===2?a.join(" & "):a.slice(0,-1).join(", ")+" & "+a[a.length-1];}
+  async function shareLink(url,title,text){
+    if(navigator.share){try{await navigator.share({title,text,url});return;}catch(e){if(e&&e.name==="AbortError")return;}}
     try{await navigator.clipboard.writeText(url);toast("Link copied");return;}catch(e){}
     const sh=$("sheetHost");sh.innerHTML=`<div class="scrim" id="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle"><div class="sheet-top"><h2 id="shTitle">${esc(title)}</h2><button type="button" class="btn" id="shClose">Close</button></div><label for="shUrl">Copy this link and send it to family<input id="shUrl" readonly value="${esc(url)}"></label></div></div>`;
     $("shClose").onclick=()=>sh.innerHTML="";const inp=$("shUrl");inp.focus();inp.select();}
+  function openShareMany(){const lists=state.wishlists.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||""));let picked=lists.map(w=>w.id);
+    const sh=$("sheetHost");
+    function draw(){sh.innerHTML=`<div class="scrim" id="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="smTitle">
+      <div class="sheet-top"><h2 id="smTitle">Share lists</h2><button type="button" class="btn" id="smCancel">Cancel</button><button type="button" class="btn primary" id="smGo" ${picked.length?"":"disabled"}>Share ${picked.length||""}</button></div>
+      <div class="hint">Pick whose lists to include. You'll send one link that shows them all on one page, with sizes, and family can tap a name to jump to that person.</div>
+      <div class="pchips" id="smPick">${lists.map(w=>{const n=(state.wishItems[w.id]||[]).length;return `<button type="button" class="chip" data-wid="${esc(w.id)}" aria-pressed="${picked.includes(w.id)}">${esc(w.name)}<span>${n}</span></button>`;}).join("")}</div>
+      <div><button type="button" class="linkbtn" id="smAll">${picked.length===lists.length?"Clear all":"Select all"}</button></div></div></div>`;
+      $("smCancel").onclick=()=>sh.innerHTML="";$("scrim").addEventListener("mousedown",e=>{if(e.target.id==="scrim")sh.innerHTML="";});
+      $("smAll").onclick=()=>{picked=picked.length===lists.length?[]:lists.map(w=>w.id);draw();};
+      $("smPick").addEventListener("click",e=>{const b=e.target.closest("[data-wid]");if(!b)return;const id=b.dataset.wid;picked=picked.includes(id)?picked.filter(x=>x!==id):[...picked,id];draw();});
+      $("smGo").onclick=()=>{const chosen=lists.filter(w=>picked.includes(w.id));if(!chosen.length)return;const names=chosen.map(w=>firstName(w.name));
+        sh.innerHTML="";shareLink(wishUrlFor(chosen.map(w=>w.id)),chosen.length>1?`Wish lists for ${joinNames(names)}`:`${chosen[0].name}'s wish list`,`Gift ideas for ${joinNames(names)}`);};}
+    draw();}
+  $("shareManyBtn").onclick=()=>openShareMany();
+  async function shareWish(w){return shareLink(wishUrl(w),`${w.name}'s wish list`,`Gift ideas for ${w.name}`);}
   $("newWishBtn").onclick=()=>openNewWish();
   $("wishlists").addEventListener("click",async e=>{
     const szb=e.target.closest("[data-wsizes]");if(szb){openSizes(szb.dataset.wsizes);return;}
@@ -1110,7 +1128,7 @@ const firebaseConfig = {
   /* ---------- auto-update ----------
      GitHub Pages lets phones keep a saved copy for up to 10 minutes. On open, and whenever the app comes back
      to the screen, check version.json (never cached) and load the new version if there is one. */
-  const APP_VERSION="2026-11-28.1";
+  const APP_VERSION="2026-11-28.2";
   async function checkUpdate(){
     try{const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const j=await r.json();
       if(!j.v||j.v===APP_VERSION)return;
