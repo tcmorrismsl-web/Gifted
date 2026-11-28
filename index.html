@@ -176,6 +176,16 @@ label.opt input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
 .wl-row .what a{color:var(--accent)}
 .wl-row .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .pill.want{background:var(--accent-soft);color:var(--accent)}
+.sizes{padding:12px 16px;border-bottom:1px solid var(--line);background:var(--sunk);display:grid;gap:8px}
+.sizes-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px}
+.sizes-head b{font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.sizes-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px 14px}
+.sz{display:grid;min-width:0}
+.sz span{font-size:.75rem;color:var(--muted)}
+.sz strong{font-weight:600;overflow-wrap:anywhere}
+.szrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end}
+.szrow .rm{border:0;background:none;color:var(--muted);font-size:1.3rem;line-height:1;padding:8px 6px;cursor:pointer}
+.szrow .rm:hover{color:var(--accent)}
 .wl-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--line);background:var(--sunk)}
 .grow{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
 .grow:first-of-type{border-top:0}
@@ -915,12 +925,46 @@ const firebaseConfig = {
           <div class="run-title"><h3>${esc(w.name)}'s wish list</h3><div class="when">${items.length} idea${items.length===1?"":"s"}</div></div>
           <div class="ow-acts"><button class="btn sm" data-wshare="${esc(w.id)}">Share</button>${state.canWrite?`<button class="btn primary sm" data-wadd="${esc(w.id)}">+ Idea</button>`:""}</div>
         </div>
+        ${sizesBlock(w)}
         ${items.length?items.map(it=>{const link=safeLink(it.link);return `<div class="wl-row">
           <div class="what">${esc(it.item)}${it.priority==="want"?` <span class="pill want">Really wants</span>`:""}<small>${[it.price!=null&&it.price!==""?money(it.price):"",link?`<a href="${esc(link)}" target="_blank" rel="noopener">${esc(host(link))}</a>`:""].filter(Boolean).join(" · ")}</small>${it.notes?`<small>${esc(it.notes)}</small>`:""}</div>
           <div class="acts">${state.canWrite&&!mine?`<button class="btn sm" data-wbuy="${esc(w.id)}|${esc(it.id)}">Log as gift</button>`:""}${state.canWrite?`<button class="btn ghost sm" data-wedit="${esc(w.id)}|${esc(it.id)}">Edit</button>`:""}</div>
         </div>`;}).join(""):`<div class="wl-row"><div class="what muted">No ideas yet. Add a few so family has something to go on.</div></div>`}
         ${state.canWrite?`<div class="wl-foot"><span class="hint">Anyone with the share link can see this list. They can't change it.</span><button class="btn ghost sm" data-wdel="${esc(w.id)}">Delete list</button></div>`:""}
       </article>`;}).join("");}
+  const SIZE_PRESETS=["Shirt / top","Pants / bottoms","Dress","Shoes","Jacket / coat","Pajamas","Socks","Underwear","Swimsuit","Hat","Gloves","Ring","Bra","Waist","Inseam","Diapers"];
+  const SIZE_DEFAULTS=["Shirt / top","Pants / bottoms","Shoes","Jacket / coat","Pajamas"];
+  const sizesOf=w=>(Array.isArray(w.sizes)?w.sizes:[]).filter(x=>x&&x.label&&String(x.value||"").trim());
+  function sizesBlock(w){const sz=sizesOf(w);const can=state.canWrite&&state.db;
+    if(!sz.length&&!w.sizeNotes)return can?`<div class="sizes"><div class="sizes-head"><b>Sizes</b><button class="linkbtn" data-wsizes="${esc(w.id)}">+ Add sizes</button></div></div>`:"";
+    return `<div class="sizes"><div class="sizes-head"><b>Sizes</b><span class="hint">${w.sizesUpdated?"Updated "+esc(fmtD(w.sizesUpdated)):""}${can?` <button class="linkbtn" data-wsizes="${esc(w.id)}">Edit</button>`:""}</span></div>
+      ${sz.length?`<div class="sizes-grid">${sz.map(x=>`<div class="sz"><span>${esc(x.label)}</span><strong>${esc(x.value)}</strong></div>`).join("")}</div>`:""}
+      ${w.sizeNotes?`<div class="hint">${esc(w.sizeNotes)}</div>`:""}</div>`;}
+  function openSizes(wid){const w=state.wishlists.find(x=>x.id===wid);if(!w||!state.canWrite||!state.db)return;
+    let rows=sizesOf(w).map(x=>({label:x.label,value:x.value}));if(!rows.length)rows=SIZE_DEFAULTS.map(l=>({label:l,value:""}));
+    const sh=$("sheetHost");sh.innerHTML=`<div class="scrim" id="scrim"><form class="sheet" id="szForm" role="dialog" aria-modal="true" aria-labelledby="szTitle" novalidate>
+      <div class="sheet-top"><h2 id="szTitle">${esc(w.name)}'s sizes</h2><button type="button" class="btn" id="szCancel">Cancel</button><button type="submit" class="btn primary" id="szSave">Save</button></div>
+      <div class="hint">Family sees these on the shared wish list. Blank rows are left off.</div>
+      <datalist id="szLabels">${SIZE_PRESETS.map(l=>`<option value="${esc(l)}">`).join("")}</datalist>
+      <div id="szRows" style="display:grid;gap:10px"></div>
+      <div><button type="button" class="btn sm" id="szAdd">+ Add a size</button></div>
+      <label for="szNotes">Notes<textarea id="szNotes" placeholder="Runs small in Carter's, so size up · Prefers soft fabrics · No wool">${esc(w.sizeNotes||"")}</textarea></label>
+      <div class="err" id="szErr" hidden></div></form></div>`;
+    function sync(){[...$("szRows").querySelectorAll(".szrow")].forEach((r,i)=>{rows[i].label=r.querySelector("[data-l]").value;rows[i].value=r.querySelector("[data-v]").value;});}
+    function draw(){$("szRows").innerHTML=rows.map((r,i)=>`<div class="szrow">
+        <label for="szL${i}">What<input id="szL${i}" data-l list="szLabels" value="${esc(r.label)}" placeholder="e.g. Shoes" autocomplete="off"></label>
+        <label for="szV${i}">Size<input id="szV${i}" data-v value="${esc(r.value)}" placeholder="e.g. 3T, M, 7.5" autocomplete="off"></label>
+        <button type="button" class="rm" data-rmi="${i}" aria-label="Remove ${esc(r.label||"this size")}">×</button></div>`).join("");}
+    draw();
+    $("szRows").addEventListener("click",e=>{const b=e.target.closest("[data-rmi]");if(!b)return;sync();rows.splice(+b.dataset.rmi,1);draw();});
+    $("szAdd").onclick=()=>{sync();rows.push({label:"",value:""});draw();const l=$("szL"+(rows.length-1));l&&l.focus();};
+    const close=()=>{sh.innerHTML="";};$("szCancel").onclick=close;$("scrim").addEventListener("mousedown",e=>{if(e.target.id==="scrim")close();});
+    $("szForm").addEventListener("submit",async e=>{e.preventDefault();sync();
+      const clean=rows.map(r=>({label:r.label.trim(),value:r.value.trim()})).filter(r=>r.label&&r.value);
+      const miss=rows.find(r=>r.value.trim()&&!r.label.trim());if(miss){const er=$("szErr");er.hidden=false;er.textContent=`Say what "${miss.value.trim()}" is the size for, like Shoes or Shirt.`;return;}
+      $("szSave").disabled=true;
+      try{await state.db.doc("wishlists/"+wid).update({sizes:clean,sizeNotes:$("szNotes").value.trim(),sizesUpdated:today(),updatedAt:new Date().toISOString()});close();toast("Sizes saved");}
+      catch(err){$("szSave").disabled=false;const er=$("szErr");er.hidden=false;er.textContent=errText(err);}});}
   function openNewWish(){const sh=$("sheetHost");
     sh.innerHTML=`<div class="scrim" id="scrim"><form class="sheet" id="wnForm" role="dialog" aria-modal="true" aria-labelledby="wnTitle" novalidate>
       <div class="sheet-top"><h2 id="wnTitle">New wish list</h2><button type="button" class="btn" id="wnCancel">Cancel</button><button type="submit" class="btn primary" id="wnSave">Create</button></div>
@@ -966,6 +1010,7 @@ const firebaseConfig = {
     $("shClose").onclick=()=>sh.innerHTML="";const inp=$("shUrl");inp.focus();inp.select();}
   $("newWishBtn").onclick=()=>openNewWish();
   $("wishlists").addEventListener("click",async e=>{
+    const szb=e.target.closest("[data-wsizes]");if(szb){openSizes(szb.dataset.wsizes);return;}
     if(e.target.closest("[data-wnew]")){openNewWish();return;}
     const sb=e.target.closest("[data-wshare]");if(sb){const w=state.wishlists.find(x=>x.id===sb.dataset.wshare);if(w)shareWish(w);return;}
     const ad=e.target.closest("[data-wadd]");if(ad){openWishItem(ad.dataset.wadd,null);return;}
@@ -1065,7 +1110,7 @@ const firebaseConfig = {
   /* ---------- auto-update ----------
      GitHub Pages lets phones keep a saved copy for up to 10 minutes. On open, and whenever the app comes back
      to the screen, check version.json (never cached) and load the new version if there is one. */
-  const APP_VERSION="2026-11-18.1";
+  const APP_VERSION="2026-11-28.1";
   async function checkUpdate(){
     try{const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const j=await r.json();
       if(!j.v||j.v===APP_VERSION)return;

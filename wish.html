@@ -51,6 +51,14 @@ h1{font-family:var(--display);font-weight:400;font-size:2.2rem;line-height:1.1;m
 .btn{display:inline-block;text-decoration:none;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:8px;padding:6px 12px;font-weight:500;font-size:.88rem}
 .btn:hover{border-color:var(--muted)}
 .side{display:grid;gap:6px;justify-items:end}
+.sizes{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:10px}
+.sizes-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px}
+.sizes-head b{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.sizes-head span{font-size:.82rem;color:var(--muted)}
+.sizes-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px 16px}
+.sz{display:grid;min-width:0}
+.sz span{font-size:.78rem;color:var(--muted)}
+.sz strong{font-weight:600;font-size:1.05rem;overflow-wrap:anywhere}
 .empty{padding:32px 24px;text-align:center;color:var(--muted)}
 .foot{font-size:.82rem;color:var(--muted)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -63,6 +71,7 @@ h1{font-family:var(--display);font-weight:400;font-size:2.2rem;line-height:1.1;m
     <h1 id="title">Wish list</h1>
     <div class="lead" id="lead">Loading…</div>
   </header>
+  <section class="sizes" id="sizes" hidden aria-label="Sizes"></section>
   <div class="card" id="list" hidden></div>
   <div class="foot" id="foot" hidden>Shared from Gifted. This list keeps itself up to date, so it's worth checking again closer to the day.</div>
 </main>
@@ -83,12 +92,18 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const money=n=>n==null||n===""||isNaN(n)?"":"$"+Number(n).toLocaleString(undefined,{minimumFractionDigits:Number(n)%1?2:0,maximumFractionDigits:2});
 function safeLink(u){u=String(u||"").trim();if(!u)return"";if(!/^https?:\/\//i.test(u))u="https://"+u;try{const x=new URL(u);return x.protocol.startsWith("http")?x.href:"";}catch(e){return"";}}
 const host=u=>{try{return new URL(u).hostname.replace(/^www\./,"");}catch(e){return"link";}};
-function gone(){$("title").textContent="Wish list not found";$("lead").textContent="This link doesn't work. It may have been copied wrong, or the list was removed. Ask whoever sent it for a new link.";$("list").hidden=true;$("foot").hidden=true;}
+function gone(){$("sizes").hidden=true;$("title").textContent="Wish list not found";$("lead").textContent="This link doesn't work. It may have been copied wrong, or the list was removed. Ask whoever sent it for a new link.";$("list").hidden=true;$("foot").hidden=true;}
 const id=new URLSearchParams(location.search).get("l");
 if(!id||!/^[a-z0-9]{10,40}$/.test(id))gone();
 else getDoc(doc(db,"wishlists",id)).then(snap=>{
   if(!snap.exists()){gone();return;}
   const name=snap.data().name||"Someone";
+  const fmtDay=d=>{const p=String(d||"").split("-").map(Number);return p.length===3?new Date(p[0],p[1]-1,p[2]).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}):"";};
+  onSnapshot(doc(db,"wishlists",id),ds=>{if(!ds.exists()){gone();return;}const w=ds.data();const el=$("sizes");
+    const sz=(Array.isArray(w.sizes)?w.sizes:[]).filter(x=>x&&x.label&&String(x.value||"").trim());
+    if(!sz.length&&!w.sizeNotes){el.hidden=true;return;}
+    el.innerHTML=`<div class="sizes-head"><b>Sizes</b>${w.sizesUpdated?`<span>Updated ${esc(fmtDay(w.sizesUpdated))}</span>`:""}</div>${sz.length?`<div class="sizes-grid">${sz.map(x=>`<div class="sz"><span>${esc(x.label)}</span><strong>${esc(x.value)}</strong></div>`).join("")}</div>`:""}${w.sizeNotes?`<div class="meta">${esc(w.sizeNotes)}</div>`:""}`;
+    el.hidden=false;},()=>{});
   document.title=name+"'s wish list";$("title").textContent=name+"'s wish list";$("lead").textContent="Gift ideas for "+name+". Tap View to see the exact item.";
   onSnapshot(collection(db,"wishlists",id,"items"),s=>{
     const items=s.docs.map(d=>d.data()).sort((a,b)=>(b.priority==="want")-(a.priority==="want")||String(a.createdAt||"").localeCompare(String(b.createdAt||"")));
